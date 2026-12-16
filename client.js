@@ -163,8 +163,6 @@ window.__ModuleLoader__.load({
 .cs-btn:hover { background: var(--dsw-alias-bg-layer-2, rgba(31,35,41,.06)); }
 .cs-btn:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, #4d6bfe); outline-offset: 2px; }
 .cs-btn[disabled] { opacity: .55; cursor: default; }
-.cs-btn-primary { background: var(--dsw-alias-brand-primary, #4d6bfe); border-color: transparent; color: #fff; }
-.cs-btn-primary:hover { background: var(--dsw-alias-brand-primary, #4d6bfe); filter: brightness(1.05); }
 .cs-btn-danger { color: var(--dsw-alias-state-error-primary, #d83931); }
 .cs-btn-sm { height: 28px; padding: 0 10px; font-size: 12px; }
 .cs-notice { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; font-size: 13px; line-height: 20px; background: var(--dsw-alias-bg-layer-2, rgba(31,35,41,.06)); color: var(--dsw-alias-label-primary, #1f2329); }
@@ -512,7 +510,7 @@ window.__ModuleLoader__.load({
         h('div', null,
           h('h1', { className: 'cs-title' }, t('page.title')),
           h('p', { className: 'cs-subtitle' }, t('page.subtitle'))),
-        h('button', { type: 'button', className: 'cs-btn cs-btn-primary', onClick: openAdd }, t('action.add')))
+        h('button', { type: 'button', className: 'cs-btn', onClick: openAdd }, t('action.add')))
 
       const rows = servers.map((server) => {
         const confirming = pendingDelete === server.id
@@ -530,7 +528,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'cs-actions' },
             h('button', {
               type: 'button',
-              className: 'cs-btn cs-btn-sm cs-btn-primary',
+              className: 'cs-btn cs-btn-sm',
               disabled: Boolean(busyId),
               onClick: () => enterChat(server),
             }, t('action.chat')),
@@ -581,7 +579,7 @@ window.__ModuleLoader__.load({
               h('div', { className: 'cs-empty-title' }, t('empty.title')),
               h('div', { className: 'cs-empty-body' }, t('empty.body')),
               h('div', { className: 'cs-empty-actions' },
-                h('button', { type: 'button', className: 'cs-btn cs-btn-primary', onClick: openAdd }, t('action.add'))))
+                h('button', { type: 'button', className: 'cs-btn', onClick: openAdd }, t('action.add'))))
             : h('div', { className: 'cs-list' }, rows)
 
       const form = draft
@@ -662,7 +660,7 @@ window.__ModuleLoader__.load({
             onClick: () => { setDraft(null); setDraftErrors({}) },
           }, t('action.cancel')),
           h('button', {
-            type: 'submit', className: 'cs-btn cs-btn-primary', disabled: saving,
+            type: 'submit', className: 'cs-btn', disabled: saving,
           }, saving ? '…' : t('action.save'))))
         : null
 
