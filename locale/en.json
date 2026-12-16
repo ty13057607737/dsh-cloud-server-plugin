@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Cloud servers",
+    "description": "Manage SSH servers in the left sidebar, test a connection, and open a dedicated conversation that can run commands on the selected server.",
+    "detail": "docs/DETAIL.en.md"
+  }
+}

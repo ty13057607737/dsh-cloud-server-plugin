@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Cloud servers">
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#eef2ff"/>
+  <path d="M36 88h56a22 22 0 0 0 3-43.8 29 29 0 0 0-55.8-8.7A20.4 20.4 0 0 0 36 88Z" fill="#fff" stroke="#4d6bfe" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M52 58l9 9-9 9" fill="none" stroke="#4d6bfe" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M68 76h10" fill="none" stroke="#4d6bfe" stroke-width="5" stroke-linecap="round"/>
+</svg>

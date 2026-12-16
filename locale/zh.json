@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "云服务器",
+    "description": "在左侧菜单管理 SSH 云服务器、测试连接，并打开一个能直接在被选服务器上执行命令的专属对话。",
+    "detail": "docs/DETAIL.md"
+  }
+}

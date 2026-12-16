@@ -1,0 +1,40 @@
+{
+  "name": "@local/cloud-servers",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloud server panel: manage SSH servers, test connectivity, and start a dedicated conversation that can run commands on them.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ty13057607737/dsh-cloud-server-plugin.git"
+  },
+  "homepage": "https://github.com/ty13057607737/dsh-cloud-server-plugin#readme",
+  "bugs": {
+    "url": "https://github.com/ty13057607737/dsh-cloud-server-plugin/issues"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "vendor",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  }
+}

@@ -1,0 +1,6 @@
+- insert:
+    - id: cloud-servers
+      name: '@local/cloud-servers'
+      config:
+        connectTimeoutMs: 15000
+        commandTimeoutMs: 60000
