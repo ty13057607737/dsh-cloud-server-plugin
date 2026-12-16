@@ -21,6 +21,13 @@ const DEFAULT_CONNECT_TIMEOUT_MS = 15000
 const DEFAULT_COMMAND_TIMEOUT_MS = 60000
 const MAX_OUTPUT_CHARS = 60000
 const STORE_VERSION = 1
+const CHAT_WORKSPACE_TITLE = '云服务器对话'
+
+/** Opening phrases of the prompt the panel sends when it starts a server chat. */
+const CHAT_INTRO_STARTS = [
+  '我要操作云服务器',
+  'I want to work on the cloud server',
+]
 
 /** Route the browser panel posts to. */
 const ROUTE_PATH = '/cloud-servers/api'
@@ -82,17 +89,25 @@ function storeFile() {
  * The bundle is installed from a Git repository or a local directory, so it may
  * sit on a different computer with a different user name and drive layout: the
  * path is computed here, on the Host that runs the plugin, instead of being
- * compiled into the page. The directory is created when missing, because the
- * panel registers it as a Workspace and does not ask the person to prepare it
- * first.
+ * compiled into the page.
+ * @param configured - Optional path from the plugin config (`chatWorkspacePath`).
+ * @returns Absolute path of the conversation workspace.
+ */
+function chatWorkspaceDir(configured) {
+  const chosen = typeof configured === 'string' ? configured.trim() : ''
+  return chosen || (process.platform === 'win32'
+    ? join(homedir(), 'Documents', '云服务器对话')
+    : join(homedir(), '云服务器对话'))
+}
+
+/**
+ * Resolve and create the chat Workspace directory when missing, because the
+ * panel registers it without asking the person to prepare it first.
  * @param configured - Optional path from the plugin config (`chatWorkspacePath`).
  * @returns Absolute path of the conversation workspace.
  */
 async function ensureChatWorkspace(configured) {
-  const chosen = typeof configured === 'string' ? configured.trim() : ''
-  const path = chosen || (process.platform === 'win32'
-    ? join(homedir(), 'Documents', '云服务器对话')
-    : join(homedir(), '云服务器对话'))
+  const path = chatWorkspaceDir(configured)
   await mkdir(path, { recursive: true })
   return path
 }
@@ -184,6 +199,124 @@ function findServer(servers, reference) {
 function appendChunk(current, chunk) {
   const next = current + String(chunk)
   return next.length > MAX_OUTPUT_CHARS ? next.slice(next.length - MAX_OUTPUT_CHARS) : next
+}
+
+/**
+ * Text of the first user-authored message in a session log.
+ * @param events - Raw session events.
+ * @returns Joined text blocks, or null while the session has no user message.
+ */
+function firstUserMessageText(events) {
+  for (const event of events) {
+    if (!event || event.type !== 'user/message') continue
+    const data = event.data
+    if (!data || !data.source || data.source.kind !== 'user') continue
+    if (!Array.isArray(data.content)) return ''
+    return data.content
+      .filter(block => block && block.type === 'text' && typeof block.text === 'string')
+      .map(block => block.text)
+      .join('\n')
+  }
+  return null
+}
+
+/**
+ * Whether a message is the prompt the panel writes for a server chat.
+ * @param text - First user message text.
+ * @returns Whether it carries the panel's server-chat prompt.
+ */
+function isServerChatIntro(text) {
+  if (typeof text !== 'string') return false
+  const start = text.trimStart()
+  return start.includes('cloud_ssh') && CHAT_INTRO_STARTS.some(prefix => start.includes(prefix))
+}
+
+/**
+ * Whether an endpoint occurs in text as a complete `user@host:port` value.
+ * The trailing digit check keeps port 22 from matching a port-2222 endpoint.
+ * @param text - Intro prompt text.
+ * @param endpoint - `user@host:port` of one stored server.
+ * @returns Whether the complete endpoint is present.
+ */
+function containsEndpoint(text, endpoint) {
+  let from = 0
+  for (;;) {
+    const index = text.indexOf(endpoint, from)
+    if (index === -1) return false
+    const next = text.charAt(index + endpoint.length)
+    if (!/[0-9]/.test(next)) return true
+    from = index + 1
+  }
+}
+
+/**
+ * Clip text to a UTF-8 byte budget, marking a cut with an ellipsis.
+ * @param text - Text to clip.
+ * @param maxBytes - UTF-8 byte budget.
+ * @returns Original text, or a clipped prefix ending in an ellipsis.
+ */
+function clipUtf8(text, maxBytes) {
+  if (Buffer.byteLength(text, 'utf8') <= maxBytes) return text
+  const limit = Math.max(0, maxBytes - 3)
+  let clipped = ''
+  let used = 0
+  for (const character of text) {
+    const bytes = Buffer.byteLength(character, 'utf8')
+    if (used + bytes > limit) break
+    clipped += character
+    used += bytes
+  }
+  return `${clipped}…`
+}
+
+/**
+ * Format the visible title of a server conversation.
+ * @param name - Server display name.
+ * @param when - Completion time in the Host's local time zone.
+ * @returns `{name}【YYYY-MM-DD HH:mm】`, with a long name clipped so the
+ * timestamp survives the session-title service's 80-byte default limit.
+ */
+function formatServerChatTitle(name, when = new Date()) {
+  const pad = value => String(value).padStart(2, '0')
+  const stamp = `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())} ${pad(when.getHours())}:${pad(when.getMinutes())}`
+  const suffix = `【${stamp}】`
+  const base = String(name || '').replace(/\s+/g, ' ').trim() || '云服务器'
+  const nameBudget = Math.max(1, 80 - Buffer.byteLength(suffix, 'utf8'))
+  return `${clipUtf8(base, nameBudget)}${suffix}`
+}
+
+/**
+ * Recover the server name embedded in the panel's prefilled prompt.
+ * @param text - First user message text.
+ * @returns The original display name, or an empty string.
+ */
+function serverNameFromIntro(text) {
+  if (typeof text !== 'string') return ''
+  const match = /我要操作云服务器「([^」\r\n]*)」/.exec(text)
+    ?? /I want to work on the cloud server "([^"\r\n]*)"/.exec(text)
+  return match ? match[1].trim() : ''
+}
+
+/**
+ * Pick the current server record a prefilled prompt belongs to.
+ * @param servers - Current server records.
+ * @param intro - First user message text.
+ * @returns The matching record, or undefined when the endpoint changed or the
+ * server was removed.
+ */
+function findServerForIntro(servers, intro) {
+  const matches = servers.filter(server => containsEndpoint(
+    intro,
+    `${server.username}@${server.host}:${Number(server.port) || 22}`,
+  ))
+  if (matches.length === 0) return undefined
+  if (matches.length === 1) return matches[0]
+  const parsed = serverNameFromIntro(intro).toLowerCase()
+  if (parsed.length > 0) {
+    const named = matches.find(server => String(server.name || server.host).toLowerCase() === parsed)
+    if (named) return named
+  }
+  return matches[0]
 }
 
 /**
@@ -398,6 +531,147 @@ export async function apply(ctx, config) {
   // from the Host without reading the browser console.
   const panelLog = []
   const preflightLog = []
+  // First user message of each classified session. Blank sessions stay out of
+  // the cache so a prompt admitted later can still classify them.
+  const sessionIntros = new Map()
+  const sessionIntroReads = new Map()
+
+  /**
+   * Classify one session by the prompt the panel used to start it.
+   * @param sessionQuery - Host session query service.
+   * @param sessionId - Session to inspect.
+   * @returns The intro text for a server chat, otherwise null.
+   */
+  const firstServerChatIntro = async (sessionQuery, sessionId) => {
+    if (sessionIntros.has(sessionId)) return sessionIntros.get(sessionId)
+    const pending = sessionIntroReads.get(sessionId)
+    if (pending) return pending
+    const attempt = (async () => {
+      let snapshot
+      try {
+        snapshot = await sessionQuery.readSession(sessionId)
+      } catch {
+        return null
+      }
+      const text = firstUserMessageText(snapshot.events)
+      if (text === null) return null
+      const intro = isServerChatIntro(text) ? text : null
+      sessionIntros.set(sessionId, intro)
+      return intro
+    })().finally(() => {
+      if (sessionIntroReads.get(sessionId) === attempt) sessionIntroReads.delete(sessionId)
+    })
+    sessionIntroReads.set(sessionId, attempt)
+    return attempt
+  }
+
+  /**
+   * Resolve the Workspace whose conversations the panel counts.
+   * @param registry - Host workspace registry.
+   * @param workspaceId - Workspace the page resolved, when known.
+   * @returns Workspace entity, or undefined before the chat Workspace exists.
+   */
+  const chatCountWorkspace = async (registry, workspaceId) => {
+    const requested = typeof workspaceId === 'string' && workspaceId.length > 0
+      ? registry.get(workspaceId)
+      : undefined
+    if (requested) return requested
+    const listed = registry.list().find(item => item.title === CHAT_WORKSPACE_TITLE)
+    if (listed) return listed
+    const path = chatWorkspaceDir(chatWorkspacePath)
+    try {
+      return await registry.resolveByPath(path)
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
+   * Count unarchived server-entry conversations per server in one Workspace.
+   * @param sessionQuery - Host session query service.
+   * @param registry - Host workspace registry.
+   * @param workspace - Workspace entity to count.
+   * @param servers - Current server records.
+   * @returns Counts keyed by server id.
+   */
+  const computeChatCounts = async (sessionQuery, registry, workspace, servers) => {
+    const archived = new Set(Array.isArray(registry.archivedSessionIds) ? registry.archivedSessionIds : [])
+    const counts = Object.fromEntries(servers.map(server => [server.id, 0]))
+    const endpoints = servers.map(server => ({
+      id: server.id,
+      endpoint: `${server.username}@${server.host}:${Number(server.port) || 22}`,
+    }))
+    const pending = workspace.sessionIds.filter(sessionId => !archived.has(sessionId))
+    const worker = async () => {
+      while (pending.length > 0) {
+        const sessionId = pending.shift()
+        if (!sessionId) continue
+        const intro = await firstServerChatIntro(sessionQuery, sessionId)
+        if (intro === null) continue
+        for (const { id, endpoint } of endpoints) {
+          if (containsEndpoint(intro, endpoint)) counts[id] = (counts[id] || 0) + 1
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(4, pending.length) }, () => worker()))
+    return counts
+  }
+
+  /**
+   * Classify a live session by its first user message, using the same cache as
+   * the panel counts.
+   * @param session - Live session whose turn just ended.
+   * @returns The panel's intro prompt, or null for any other conversation.
+   */
+  const liveServerChatIntro = async (session) => {
+    if (sessionIntros.has(session.id)) return sessionIntros.get(session.id)
+    let events
+    try {
+      events = await session.readEvents()
+    } catch {
+      return null
+    }
+    const text = firstUserMessageText(events)
+    if (text === null) return null
+    const intro = isServerChatIntro(text) ? text : null
+    sessionIntros.set(session.id, intro)
+    return intro
+  }
+
+  /**
+   * Rename one completed server chat to `{server}【YYYY-MM-DD HH:mm】`.
+   * @param session - Live session whose turn just completed.
+   */
+  const renameFinishedServerChat = async (session) => {
+    try {
+      const sessionTitle = ctx.get('sessionTitle')
+      if (!sessionTitle) return
+      const intro = await liveServerChatIntro(session)
+      if (intro === null) return
+      let server
+      try {
+        server = findServerForIntro((await readStore()).servers, intro)
+      } catch (error) {
+        console.warn('[cloud-servers] could not read servers for the session title', error)
+      }
+      const name = server ? (server.name || server.host) : serverNameFromIntro(intro)
+      if (!name) return
+      const title = formatServerChatTitle(name)
+      if (sessionTitle.get(session)?.title === title) return
+      try {
+        sessionTitle.rename(session, title)
+      } catch (error) {
+        console.warn('[cloud-servers] could not rename the server conversation', error)
+      }
+    } catch (error) {
+      console.warn('[cloud-servers] could not prepare the server conversation title', error)
+    }
+  }
+
+  ctx.on('session/event', (session, event) => {
+    if (event.type !== 'turn/end' || event.data.reason.kind !== 'completed') return
+    void renameFinishedServerChat(session)
+  })
 
   ctx.effect(() => ctx.tools.register(defineTool({
     name: 'cloud_servers',
@@ -579,6 +853,26 @@ export async function apply(ctx, config) {
         const result = await probe(server, limits)
         const updated = await recordTest(server.id, result, persist)
         sendJson(res, 200, { ok: result.ok, server: updated, message: result.message, durationMs: result.durationMs })
+        return
+      }
+      if (method === 'counts') {
+        const registry = ctx.get('workspaceRegistry')
+        const sessionQuery = ctx.get('sessionQuery')
+        if (!registry || !sessionQuery) {
+          sendJson(res, 200, { ok: true, counts: {}, available: false })
+          return
+        }
+        const workspace = await chatCountWorkspace(registry, params.workspaceId)
+        if (!workspace) {
+          sendJson(res, 200, {
+            ok: true,
+            available: true,
+            counts: Object.fromEntries(store.servers.map(server => [server.id, 0])),
+          })
+          return
+        }
+        const counts = await computeChatCounts(sessionQuery, registry, workspace, store.servers)
+        sendJson(res, 200, { ok: true, available: true, counts, workspaceId: workspace.id })
         return
       }
       if (method === 'remove') {

@@ -66,6 +66,10 @@ window.__ModuleLoader__.load({
       'badge.passwordSet': 'Password saved',
       'badge.noPassword': 'No password',
       'note.storage': 'Server records live in the local DSH data directory (~/.dsh/cloud-servers/servers.json); passwords are never written into the conversation.',
+      'card.chatCount': 'This server has {count} conversations in the workspace',
+      'card.chatCountPending': 'Counting conversations for this server in the workspace…',
+      'card.chatCountError': 'Conversation count for this server is temporarily unavailable',
+      'card.chatCountTitle': 'Counts sessions in the 云服务器对话 workspace by the connection address in their first user message. Archived sessions are excluded.',
       'error.load': 'Could not read the server list.',
       'error.required': 'Host and user are required.',
       'error.port': 'Port must be a number between 1 and 65535.',
@@ -115,6 +119,10 @@ window.__ModuleLoader__.load({
       'badge.passwordSet': '已保存密码',
       'badge.noPassword': '未设置密码',
       'note.storage': '服务器记录保存在本机 DSH 数据目录（~/.dsh/cloud-servers/servers.json）；密码不会写进对话记录。',
+      'card.chatCount': '该服务器，工作区内已有 {count} 个对话',
+      'card.chatCountPending': '该服务器，工作区内对话数加载中…',
+      'card.chatCountError': '该服务器，工作区内对话数暂时无法读取',
+      'card.chatCountTitle': '统计范围：「云服务器对话」工作区；按会话首条用户消息里的连接地址归属服务器，不包含已归档会话。',
       'error.load': '读取服务器列表失败。',
       'error.required': '主机和用户名不能为空。',
       'error.port': '端口必须是 1 到 65535 之间的数字。',
@@ -184,6 +192,7 @@ window.__ModuleLoader__.load({
 .cs-addr { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary, #646a73); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cs-note { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary, #646a73); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cs-badges { display: flex; align-items: center; gap: 8px; flex: none; }
+.cs-card-count { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary, #646a73); }
 .cs-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: none; flex-wrap: wrap; }
 .cs-pill { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 12px; line-height: 1; background: var(--dsw-alias-bg-layer-2, rgba(31,35,41,.06)); color: var(--dsw-alias-label-secondary, #646a73); flex: none; }
 .cs-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-label-secondary, #8f959e); }
@@ -313,6 +322,8 @@ window.__ModuleLoader__.load({
       const startChat = props.startChat
       const [status, setStatus] = useState('loading')
       const [servers, setServers] = useState([])
+      const [chatCounts, setChatCounts] = useState({})
+      const [countsStatus, setCountsStatus] = useState('loading')
       const [loadError, setLoadError] = useState(null)
       const [draft, setDraft] = useState(null)
       const [draftErrors, setDraftErrors] = useState({})
@@ -325,13 +336,34 @@ window.__ModuleLoader__.load({
       const confirmRef = useRef(null)
       const lastFocusRefresh = useRef(0)
       const nameInputRef = useRef(null)
+      const countsRequest = useRef(0)
 
       useEffect(() => {
         mounted.current = true
         return () => { mounted.current = false }
       }, [])
 
+      const reloadCounts = useCallback(async () => {
+        const request = countsRequest.current + 1
+        countsRequest.current = request
+        try {
+          const payload = await callApi('counts', {})
+          if (!mounted.current || request !== countsRequest.current) return
+          if (payload && payload.ok !== false && payload.available !== false
+            && payload.counts && typeof payload.counts === 'object') {
+            setChatCounts(payload.counts)
+            setCountsStatus('ready')
+          } else {
+            setCountsStatus('error')
+          }
+        } catch {
+          // Counts are ancillary; keep the server list usable when they fail.
+          if (mounted.current && request === countsRequest.current) setCountsStatus('error')
+        }
+      }, [])
+
       const reload = useCallback(async () => {
+        void reloadCounts()
         try {
           const payload = await callApi('list')
           if (!mounted.current) return
@@ -343,7 +375,7 @@ window.__ModuleLoader__.load({
           setStatus('error')
           setLoadError(loadFailure.message || '')
         }
-      }, [])
+      }, [reloadCounts])
 
       useEffect(() => { void reload() }, [reload])
 
@@ -428,6 +460,7 @@ window.__ModuleLoader__.load({
           setDraft(null)
           setDraftErrors({})
           setNotice({ tone: 'ok', text: t('toast.saved') })
+          void reloadCounts()
         } catch (saveFailure) {
           if (mounted.current) setNotice({ tone: 'fail', text: saveFailure.message || t('error.load') })
         } finally {
@@ -515,6 +548,12 @@ window.__ModuleLoader__.load({
       const rows = servers.map((server) => {
         const confirming = pendingDelete === server.id
         const busy = busyId === server.id
+        const chatCount = chatCounts[server.id]
+        const countText = countsStatus === 'ready' && typeof chatCount === 'number'
+          ? t('card.chatCount', { count: String(chatCount) })
+          : countsStatus === 'loading'
+            ? t('card.chatCountPending')
+            : t('card.chatCountError')
         return h('div', { className: 'cs-card', key: server.id },
           h('div', { className: 'cs-card-main' },
             h('div', { className: 'cs-card-title' },
@@ -524,7 +563,8 @@ window.__ModuleLoader__.load({
               `${server.username}@${server.host}:${server.port || 22}`),
             h('div', { className: 'cs-badges' },
               h('span', { className: 'cs-pill' }, server.hasPassword ? t('badge.passwordSet') : t('badge.noPassword')),
-              server.note ? h('span', { className: 'cs-note', title: server.note }, server.note) : null)),
+              server.note ? h('span', { className: 'cs-note', title: server.note }, server.note) : null),
+            h('div', { className: 'cs-card-count', title: t('card.chatCountTitle') }, countText)),
           h('div', { className: 'cs-actions' },
             h('button', {
               type: 'button',
@@ -771,9 +811,19 @@ window.__ModuleLoader__.load({
           return chatWorkspace
         }
 
+        const liveChatWorkspaceId = async () => {
+          let workspaceId = await chatWorkspaceId()
+          const snapshot = ctx.workspaces.list.getSnapshot()
+          if (snapshot.phase === 'ready' && !snapshot.items.some(item => item.workspaceId === workspaceId)) {
+            chatWorkspace = undefined
+            workspaceId = await chatWorkspaceId()
+          }
+          return workspaceId
+        }
+
         const startChat = async (prompt) => {
           try {
-            const workspaceId = await chatWorkspaceId()
+            const workspaceId = await liveChatWorkspaceId()
             ctx.uiWorkspace.startSession(workspaceId, { prompt, whenDraftExists: 'append' })
             return null
           } catch (error) {

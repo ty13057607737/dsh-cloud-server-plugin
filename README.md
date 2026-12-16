@@ -4,6 +4,8 @@ DeepSeek Harness 插件，在左侧栏加入「云服务器」入口：
 
 - 管理本机保存的 SSH 服务器，测试连接，并为选中的服务器打开专属对话。
 - 专属对话落在「云服务器对话」工作区；路径由 Host 按当前机器计算（Windows 为 `~/Documents/云服务器对话`，其他系统为 `~/云服务器对话`，可用 `chatWorkspacePath` 配置覆盖），不存在时自动创建。
+- 每台服务器的条目会显示该服务器在「云服务器对话」工作区内已有多少个未归档对话（按入口生成的连接提示里的 `user@host:port` 归属；只读统计，不会创建工作区）。
+- 服务器对话每完成一轮模型回答，会自动重命名为 `服务器名【YYYY-MM-DD HH:mm】`（本地时间）；在同一会话继续对话后，每轮回答完成都会更新时间。
 - Host 向 Agent 提供 `cloud_servers`（维护清单）和 `cloud_ssh`（执行命令）两个工具，并把服务器清单加入系统提示。
 - 服务器记录保存在本机 `~/.dsh/cloud-servers/servers.json`；密码不会进入对话或工具参数。
 
@@ -40,6 +42,10 @@ Host 半边用到的 `ssh2` 及纯 JS 依赖（`asn1`、`bcrypt-pbkdf`、`tweetn
 # Cloud servers (English)
 
 A DeepSeek Harness plugin bundle that adds a **Cloud servers** entry to the left sidebar. It lists SSH servers stored on this machine, adds or edits them, probes a connection, and starts a dedicated conversation for one server. The Host grants the agent two tools, `cloud_servers` and `cloud_ssh`, and adds the inventory to the system prompt. Server records live at `~/.dsh/cloud-servers/servers.json`; passwords never enter the conversation or tool arguments.
+
+Each server row also shows how many unarchived conversations in the **云服务器对话** Workspace started with the panel's server-chat prompt for that server's `user@host:port`. Counting is read-only and never creates the Workspace.
+
+After each completed model answer, a server conversation is renamed to `{server name}【YYYY-MM-DD HH:mm】` in local time; every later completed answer in that conversation refreshes the timestamp.
 
 ## Install from GitHub
 
